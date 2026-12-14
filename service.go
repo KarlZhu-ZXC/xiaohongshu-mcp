@@ -21,11 +21,12 @@ import (
 // XiaohongshuService 小红书业务服务
 type XiaohongshuService struct {
 	logins loginSessions
+	reads  *reader
 }
 
 // NewXiaohongshuService 创建小红书服务实例
 func NewXiaohongshuService() *XiaohongshuService {
-	return &XiaohongshuService{}
+	return &XiaohongshuService{reads: newReader()}
 }
 
 // PublishRequest 发布请求
@@ -108,33 +109,31 @@ func (s *XiaohongshuService) DeleteCookies(ctx context.Context) error {
 
 // CheckLoginStatus 检查登录状态
 func (s *XiaohongshuService) CheckLoginStatus(ctx context.Context) (*LoginStatusResponse, error) {
-	b := newBrowser()
-	defer b.Close()
+	return readPage(ctx, s.reads, nil, 0, func(page *rod.Page) (*LoginStatusResponse, error) {
 
-	page := b.NewPage()
+		loginAction := xiaohongshu.NewLogin(page)
 
-	loginAction := xiaohongshu.NewLogin(page)
-
-	isLoggedIn, err := loginAction.CheckLoginStatus(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	response := &LoginStatusResponse{
-		IsLoggedIn: isLoggedIn,
-	}
-
-	// 已登录时从当前页读取真实账号信息；读不到只记 warn，不影响状态返回。
-	if isLoggedIn {
-		if user, err := loginAction.CurrentUser(ctx); err != nil {
-			logrus.Warnf("failed to get current user info: %v", err)
-		} else {
-			response.Username = user.Nickname
-			response.UserID = user.UserID
+		isLoggedIn, err := loginAction.CheckLoginStatus(page.GetContext())
+		if err != nil {
+			return nil, err
 		}
-	}
 
-	return response, nil
+		response := &LoginStatusResponse{
+			IsLoggedIn: isLoggedIn,
+		}
+
+		// 已登录时从当前页读取真实账号信息；读不到只记 warn，不影响状态返回。
+		if isLoggedIn {
+			if user, err := loginAction.CurrentUser(page.GetContext()); err != nil {
+				logrus.Warnf("failed to get current user info: %v", err)
+			} else {
+				response.Username = user.Nickname
+				response.UserID = user.UserID
+			}
+		}
+
+		return response, nil
+	})
 }
 
 // GetLoginQrcode 获取登录的扫码二维码
@@ -192,7 +191,7 @@ func (s *XiaohongshuService) waitScanInBackground(
 		defer s.logins.finish(seq)
 
 		if loginAction.WaitForLogin(ctxTimeout) {
-			if err := saveCookies(page); err != nil {
+			if err := s.saveLogin(page); err != nil {
 				logrus.Errorf("扫码成功但保存 cookies 失败，会话 #%d: %v", seq, err)
 				return
 			}
@@ -396,24 +395,26 @@ func (s *XiaohongshuService) ListFeeds(ctx context.Context) (*FeedsListResponse,
 }
 
 func (s *XiaohongshuService) SearchFeeds(ctx context.Context, keyword string, filters ...xiaohongshu.FilterOption) (*FeedsListResponse, error) {
-	b := newBrowser()
-	defer b.Close()
-
-	page := b.NewPage()
-
-	action := xiaohongshu.NewSearchAction(page)
-
-	feeds, err := action.Search(ctx, keyword, filters...)
+	encoded, err := json.Marshal(filters)
 	if err != nil {
 		return nil, err
 	}
+	return readPage(ctx, s.reads, searchKey{keyword, string(encoded)}, searchTTL, func(page *rod.Page) (*FeedsListResponse, error) {
 
-	response := &FeedsListResponse{
-		Feeds: feeds,
-		Count: len(feeds),
-	}
+		action := xiaohongshu.NewSearchAction(page)
 
-	return response, nil
+		feeds, err := action.Search(page.GetContext(), keyword, filters...)
+		if err != nil {
+			return nil, err
+		}
+
+		response := &FeedsListResponse{
+			Feeds: feeds,
+			Count: len(feeds),
+		}
+
+		return response, nil
+	})
 }
 
 // GetFeedDetail 获取Feed详情
@@ -423,24 +424,22 @@ func (s *XiaohongshuService) GetFeedDetail(ctx context.Context, feedID, xsecToke
 
 // GetFeedDetailWithConfig 使用配置获取Feed详情
 func (s *XiaohongshuService) GetFeedDetailWithConfig(ctx context.Context, feedID, xsecToken string, loadAllComments bool, config xiaohongshu.CommentLoadConfig) (*FeedDetailResponse, error) {
-	b := newBrowser()
-	defer b.Close()
+	return readPage(ctx, s.reads, detailKey{feedID, xsecToken, loadAllComments, config}, detailTTL, func(page *rod.Page) (*FeedDetailResponse, error) {
 
-	page := b.NewPage()
+		action := xiaohongshu.NewFeedDetailAction(page)
 
-	action := xiaohongshu.NewFeedDetailAction(page)
+		result, err := action.GetFeedDetailWithConfig(page.GetContext(), feedID, xsecToken, loadAllComments, config)
+		if err != nil {
+			return nil, err
+		}
 
-	result, err := action.GetFeedDetailWithConfig(ctx, feedID, xsecToken, loadAllComments, config)
-	if err != nil {
-		return nil, err
-	}
+		response := &FeedDetailResponse{
+			FeedID: feedID,
+			Data:   result,
+		}
 
-	response := &FeedDetailResponse{
-		FeedID: feedID,
-		Data:   result,
-	}
-
-	return response, nil
+		return response, nil
+	})
 }
 
 // UserProfile 获取用户信息
@@ -690,4 +689,14 @@ func (s *XiaohongshuService) GetMyProfile(ctx context.Context, tab string) (*Use
 	}
 
 	return response, nil
+}
+
+func (s *XiaohongshuService) saveLogin(page *rod.Page) error {
+	s.reads.mu.Lock()
+	defer s.reads.mu.Unlock()
+	if err := saveCookies(page); err != nil {
+		return err
+	}
+	s.reads.reset()
+	return nil
 }

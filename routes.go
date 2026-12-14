@@ -18,7 +18,6 @@ func setupRoutes(appServer *AppServer) *gin.Engine {
 
 	// 添加中间件
 	router.Use(errorHandlingMiddleware())
-	router.Use(corsMiddleware())
 
 	// 健康检查
 	router.GET("/health", healthHandler)
@@ -43,31 +42,6 @@ func setupRoutes(appServer *AppServer) *gin.Engine {
 
 	protected.Any("/mcp", gin.WrapH(mcpHTTPHandler))
 	protected.Any("/mcp/*path", gin.WrapH(mcpHTTPHandler))
-
-	// API 路由组
-	api := protected.Group("/api/v1")
-	{
-		api.GET("/login/status", appServer.checkLoginStatusHandler)
-		api.GET("/login/qrcode", appServer.getLoginQrcodeHandler)
-		api.DELETE("/login/cookies", appServer.deleteCookiesHandler)
-		api.POST("/publish", appServer.publishHandler)
-		api.POST("/publish_video", appServer.publishVideoHandler)
-		api.GET("/feeds/list", appServer.listFeedsHandler)
-		api.GET("/feeds/search", appServer.searchFeedsHandler)
-		api.POST("/feeds/search", appServer.searchFeedsHandler)
-		api.POST("/feeds/detail", appServer.getFeedDetailHandler)
-		api.POST("/user/profile", appServer.userProfileHandler)
-		api.POST("/feeds/comment", appServer.postCommentHandler)
-		api.POST("/feeds/comment/reply", appServer.replyCommentHandler)
-		api.POST("/feeds/like", appServer.likeFeedHandler)
-		api.POST("/feeds/favorite", appServer.favoriteFeedHandler)
-		api.GET("/user/me", appServer.myProfileHandler)
-		api.GET("/notifications/unread", appServer.getUnreadCountHandler)
-		api.GET("/notifications/list", appServer.listNotificationsHandler)
-		api.POST("/notifications/list", appServer.listNotificationsHandler)
-		api.POST("/notifications/reply", appServer.replyNotificationHandler)
-		api.POST("/notifications/like", appServer.likeNotificationHandler)
-	}
 
 	return router
 }

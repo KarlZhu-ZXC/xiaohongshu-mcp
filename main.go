@@ -3,6 +3,9 @@ package main
 import (
 	"flag"
 	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
 
 	"github.com/sirupsen/logrus"
 	"github.com/xpzouying/xiaohongshu-mcp/browser"
@@ -14,22 +17,27 @@ import (
 var version = "dev"
 
 func main() {
-	var (
-		headless bool
-		port     string
-		token    string
-	)
-	flag.BoolVar(&headless, "headless", true, "是否无头模式")
-	flag.StringVar(&port, "port", ":18060", "端口")
-	flag.StringVar(&token, "token", "", "鉴权 Token，留空则读取 AUTH_TOKEN")
+	syscall.Umask(0077)
+	const port = "127.0.0.1:18060"
+	const headless = true
 	flag.Parse()
-	if token == "" {
-		token = os.Getenv("AUTH_TOKEN")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		logrus.Fatal("No home directory")
 	}
-
+	private := filepath.Join(home, "Library", "Application Support", "XHS-ReadOnly", "native")
+	data, err := os.ReadFile(filepath.Join(private, "http.key"))
+	token := strings.TrimSpace(string(data))
+	if err != nil || len(token) < 32 {
+		logrus.Fatal("Local MCP authorization unavailable")
+	}
+	if err = os.Setenv("COOKIES_PATH", filepath.Join(private, "cookies.json")); err != nil {
+		logrus.Fatal("Missing session directory")
+	}
+	logrus.SetLevel(logrus.ErrorLevel)
 	logrus.Infof("xiaohongshu-mcp version: %s", version)
 
-	// 只用内置浏览器。启动时就备好，缺它直接退出，不拖到第一个请求才失败。
+	// 启动前确认独立浏览器路径。
 	binPath, err := browser.EnsureBrowser()
 	if err != nil {
 		logrus.Fatalf("%v", err)

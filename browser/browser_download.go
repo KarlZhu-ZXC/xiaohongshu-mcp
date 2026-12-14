@@ -66,63 +66,29 @@ func browserCacheDir() (string, error) {
 	return filepath.Join(base, "xiaohongshu-mcp", "browser", browserVersion), nil
 }
 
-// EnsureBrowser 确保本地存在内置浏览器二进制，返回其路径。
-// 已缓存则直接返回；否则下载 → 校验 SHA256 → 解压。当前平台无预编译二进制时返回 error。
+// EnsureBrowser 只使用 MCP 专属的独立引擎，缺失时不启动桌面应用。
 func EnsureBrowser() (string, error) {
-	asset, binName, ok := platformAsset()
-	if !ok {
-		return "", fmt.Errorf("当前平台 %s/%s 无预编译浏览器，暂不支持", runtime.GOOS, runtime.GOARCH)
-	}
-
-	cacheDir, err := browserCacheDir()
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-
-	// 已缓存：遍历查找二进制
-	if bin := findBinary(cacheDir, binName); bin != "" {
-		return bin, nil
-	}
-
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+	dir := filepath.Join(home, ".local", "share", "xhs-readonly", "headless-159.0.8154.59")
+	path := filepath.Join(dir, "chrome-headless-shell")
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
 		return "", err
 	}
-
-	// 下载（重试 3 次）
-	logrus.Infof("首次运行：下载内置浏览器 %s（%s，约 140-190MB，仅一次）...", browserVersion, asset)
-	archivePath := filepath.Join(cacheDir, asset)
-	var dlErr error
-	for attempt := 1; attempt <= 3; attempt++ {
-		if dlErr = downloadFile(browserURL(asset), archivePath); dlErr == nil {
-			break
-		}
-		logrus.Warnf("下载失败（第 %d/3 次）: %v", attempt, dlErr)
-		_ = os.Remove(archivePath)
-		time.Sleep(2 * time.Second)
+	if resolved != path {
+		return "", fmt.Errorf("unexpected browser path")
 	}
-	if dlErr != nil {
-		return "", fmt.Errorf("下载内置浏览器失败: %w\n"+
-			"  本项目只用内置浏览器，缺它不继续。请检查网络后重试；\n"+
-			"  离线环境可手动下载 %s，解压到 %s 后重启。", dlErr, browserURL(asset), cacheDir)
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
 	}
-	defer os.Remove(archivePath)
-
-	// 校验 SHA256（本地已成分发点，必须校验完整性）
-	if err := verifySHA256(archivePath, asset); err != nil {
-		return "", fmt.Errorf("校验失败: %w", err)
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0100 == 0 {
+		return "", fmt.Errorf("invalid headless shell")
 	}
-
-	logrus.Infof("解压内置浏览器 ...")
-	if err := extractArchive(archivePath, cacheDir); err != nil {
-		return "", fmt.Errorf("解压失败: %w", err)
-	}
-
-	bin := findBinary(cacheDir, binName)
-	if bin == "" {
-		return "", fmt.Errorf("解压后未找到二进制 %s", binName)
-	}
-	logrus.Infof("内置浏览器就绪: %s", bin)
-	return bin, nil
+	return path, nil
 }
 
 // verifySHA256 下载同目录的 SHA256SUMS，校验 asset 的哈希。
@@ -326,6 +292,6 @@ func extractDmg(archivePath, destDir string) error {
 	if out, err := exec.Command("cp", "-R", appPath, dstApp).CombinedOutput(); err != nil {
 		return fmt.Errorf("拷贝 .app: %v: %s", err, out)
 	}
-	_ = exec.Command("xattr", "-dr", "com.apple.quarantine", dstApp).Run()
+
 	return nil
 }

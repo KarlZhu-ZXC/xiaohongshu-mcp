@@ -1,5 +1,39 @@
 # xiaohongshu-mcp
 
+## macOS 只读分支
+
+本分支针对 Apple 芯片 Mac 上的个人助手。主程序仅监听 `127.0.0.1:18060/mcp`，使用 Bearer 鉴权。仅注册 `check_login_status`、`get_login_qrcode`、`search_feeds`、`get_feed_detail`。下方上游说明中的发布、互动与 REST 业务接口在此分支禁用。
+
+连续查询共用一个独立的 Chrome Headless Shell，每次读取使用单独的标签页，空闲 90 秒后释放浏览器。相同搜索缓存 60 秒，笔记详情缓存 3 分钟，共用最多 32 条内存缓存。登录检查实时执行。登录凭据仍由原生扫码流程管理。
+
+### 在本机运行
+
+1. 从 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) 获取与 `browser/browser_download.go` 中版本匹配的 mac-arm64 独立 Headless Shell。将可执行文件及其配套资源放到 `~/.local/share/xhs-readonly/headless-159.0.8154.59/`。引擎版本由维护者手动更新。
+2. 在仓库外创建 `~/Library/Application Support/XHS-ReadOnly/native/`，目录权限设为 `0700`。在其中为本机生成随机 Bearer 密钥，存入 `http.key`（至少 32 字符，权限 `0600`）。同目录的 `cookies.json` 由服务管理。不要分享密钥、会话文件或扫码图。
+3. 使用 `go.mod` 所需的 Go 版本运行 `go build -mod=readonly -trimpath -o xiaohongshu-mcp-ro .`，启动 `./xiaohongshu-mcp-ro`。客户端使用 Streamable HTTP 连接上述地址，并在本地配置 Authorization 请求头。
+4. 检查登录状态。需要登录时调用一次 `get_login_qrcode`，保持服务运行，扫码后复查。重复取码会取消上一次等待。
+
+### 同步上游
+
+保留 `main` 对齐上游，在 `macos-readonly` 维护本地优化。首次克隆此 Fork 后，将原项目添加为 `upstream`。在干净工作区中运行以下命令。
+
+```sh
+git fetch upstream main
+git switch main
+git merge --ff-only upstream/main
+git push origin main
+git switch macos-readonly
+git merge upstream/main
+go test -race ./...
+go test -tags integration -run '^TestReadBrowserLifecycle$' .
+```
+
+合并后复核工具列表、HTTP 路由、登录和缓存隔离，再推送优化分支。根模块通过 `replace` 引用 `local_browser/`，其中保留了上游依赖的 MIT 许可证，升级该依赖时一起检查。
+
+---
+
+## 上游项目说明
+
 <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
 [![All Contributors](https://img.shields.io/badge/all_contributors-45-orange.svg?style=flat-square)](#contributors-)
 <!-- ALL-CONTRIBUTORS-BADGE:END -->

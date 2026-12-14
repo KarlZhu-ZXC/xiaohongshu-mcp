@@ -46,6 +46,19 @@ test_*.sh
 
 # Cookies files (contain sensitive login information)
 cookies.json
+cookies*.json
+http.key
+last-search.json
+*login*.png
+*qrcode*.png
+*scan*.png
+*.log
+.env.*
+!.env.example
+/xiaohongshu-mcp-ro
+/headless-*/
+/chrome-headless-shell*/
+/chrome-profile/
 docker/data/
 docker/images/
 docker/docker-compose.override.yml

@@ -37,6 +37,7 @@ func NewAppServer(xiaohongshuService *XiaohongshuService, authToken string) *App
 
 // Start 启动服务器
 func (s *AppServer) Start(port string) error {
+	defer s.xiaohongshuService.reads.shutdown()
 	s.router = setupRoutes(s)
 
 	s.httpServer = &http.Server{
